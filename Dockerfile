@@ -1,4 +1,4 @@
-# Etapa 1: instalar dependencias y ejecutar pruebas
+﻿# Etapa 1: instalar dependencias y ejecutar pruebas
 FROM node:20-alpine AS test
 
 WORKDIR /app
@@ -12,7 +12,7 @@ COPY . .
 RUN npm test
 
 
-# Etapa 2: imagen final mínima
+# Etapa 2: imagen final minima
 FROM node:20-alpine AS production
 
 WORKDIR /app
