@@ -4,14 +4,14 @@ on:
   push:
     branches:
       - main
-      - feature/github-actions
+
   pull_request:
     branches:
       - main
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  LOCAL_IMAGE: inventario-app:scan
 
 jobs:
   build-test:
@@ -34,8 +34,8 @@ jobs:
       - name: Ejecutar pruebas
         run: npm test
 
-  build-push:
-    name: Build and Push Image
+  build-scan-push:
+    name: Build, Scan and Push Image
     needs: build-test
     runs-on: ubuntu-latest
 
@@ -47,26 +47,40 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Iniciar sesion en GHCR
+      - name: Construir imagen local para escaneo
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ${{ env.LOCAL_IMAGE }}
+
+      - name: Escanear imagen con Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.LOCAL_IMAGE }}
+          format: table
+          vuln-type: os,library
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Iniciar sesión en GHCR
+        if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generar etiquetas de imagen
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=sha,format=long
-            type=raw,value=latest
+      - name: Etiquetar y publicar imagen
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          IMAGE_NAME="${REGISTRY}/${GITHUB_REPOSITORY,,}"
 
-      - name: Construir y publicar imagen
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          docker tag "${LOCAL_IMAGE}" "${IMAGE_NAME}:${GITHUB_SHA}"
+          docker tag "${LOCAL_IMAGE}" "${IMAGE_NAME}:latest"
+
+          docker push "${IMAGE_NAME}:${GITHUB_SHA}"
+          docker push "${IMAGE_NAME}:latest"
