@@ -11,7 +11,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  LOCAL_IMAGE: inventario-app:scan
 
 jobs:
   build-test:
@@ -47,35 +47,25 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Generar etiquetas de imagen
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=sha,format=long
-            type=raw,value=latest
-
       - name: Construir imagen local para escaneo
         uses: docker/build-push-action@v6
         with:
           context: .
           load: true
           push: false
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ env.LOCAL_IMAGE }}
 
       - name: Escanear imagen con Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          image-ref: ${{ env.LOCAL_IMAGE }}
           format: table
           vuln-type: os,library
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
 
-      - name: Iniciar sesion en GHCR
+      - name: Iniciar sesión en GHCR
         if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
@@ -83,6 +73,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publicar imagen en GHCR
+      - name: Etiquetar y publicar imagen
         if: github.event_name == 'push'
-        run: docker push --all-tags ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+        shell: bash
+        run: |
+          IMAGE_NAME="${REGISTRY}/${GITHUB_REPOSITORY,,}"
+
+          docker tag "${LOCAL_IMAGE}" "${IMAGE_NAME}:${GITHUB_SHA}"
+          docker tag "${LOCAL_IMAGE}" "${IMAGE_NAME}:latest"
+
+          docker push "${IMAGE_NAME}:${GITHUB_SHA}"
+          docker push "${IMAGE_NAME}:latest"
